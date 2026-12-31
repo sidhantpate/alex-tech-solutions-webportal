@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Paste the User UIDs from Firebase Console > Authentication > Users
+    function isStaff() {
+      return request.auth != null
+        && request.auth.uid in [
+          // TODO: REPLACE_WITH_STAFF_UID_1
+          'STAFF_UID_1',
+          // TODO: REPLACE_WITH_STAFF_UID_2
+          'STAFF_UID_2',
+          // TODO: REPLACE_WITH_STAFF_UID_3 (optional)
+          'STAFF_UID_3'
+        ];
+    }
+
+    function text(v, min, max) {
+      return v is string && v.size() >= min && v.size() <= max;
+    }
+
+    // A public website booking: fixed fields and fixed starting values
+    function validBooking() {
+      let d = request.resource.data;
+      let fields = ['customerName','mobile','email','laptopModel','issue','condition',
+                    'status','repairCost','paymentStatus','createdAt','completedAt','paidAt'];
+      return d.keys().hasOnly(fields) && d.keys().hasAll(fields)
+        && text(d.customerName, 1, 80)
+        && text(d.mobile, 7, 20)
+        && text(d.email, 0, 120)
+        && text(d.laptopModel, 0, 100)
+        && text(d.issue, 0, 1000)
+        && d.condition == 'Not Working'
+        && d.status == 'Received'
+        && d.repairCost == 0
+        && d.paymentStatus == 'Unpaid'
+        && d.createdAt == request.time
+        && d.completedAt == null
+        && d.paidAt == null;
+    }
+
+    match /repairs/{id} {
+      allow create: if isStaff() || validBooking();
+      allow read, update, delete: if isStaff();
+    }
+  }
+}
