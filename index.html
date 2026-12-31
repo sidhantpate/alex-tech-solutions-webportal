@@ -88,7 +88,7 @@
     <div class="card !p-0 overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="text-left text-slate-400 border-b border-slate-700"><tr>
-          <th class="p-3">Customer</th><th class="p-3">Laptop and issue</th><th class="p-3">Condition</th><th class="p-3">Status</th><th class="p-3">Cost</th><th class="p-3">Received</th><th class="p-3">Actions</th>
+          <th class="p-3">Customer</th><th class="p-3">Model</th><th class="p-3">Issue</th><th class="p-3">Condition</th><th class="p-3">Status</th><th class="p-3">Cost</th><th class="p-3">Received</th><th class="p-3">Actions</th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table>
@@ -103,7 +103,7 @@
     <label>Customer name<input name="customerName" required maxlength="80" class="in"></label>
     <label>Phone number<input name="mobile" type="tel" required minlength="7" maxlength="20" class="in"></label>
     <label>Email (optional)<input name="email" type="email" maxlength="120" class="in"></label>
-    <label>Brand and model<input name="laptopModel" maxlength="100" class="in"></label>
+    <label>Laptop Model<input name="laptopModel" maxlength="100" class="in"></label>
     <label class="sm:col-span-2">Fault / issue<textarea name="issue" required maxlength="1000" rows="3" class="in"></textarea></label>
     <label>Condition<select name="condition" class="in"><option>Not Working</option><option>Working</option></select></label>
     <label>Status<select name="status" class="in"><option>Received</option><option>Diagnosing</option><option>Waiting Parts</option><option>Repairing</option><option>Ready</option><option>Delivered</option></select></label>
@@ -193,15 +193,20 @@ function render() {
 
   const q = $("search").value.trim().toLowerCase();
   const list = jobs.filter(r => TABS[tab](r) && [r.customerName,r.mobile,r.email,r.laptopModel,r.issue].join(" ").toLowerCase().includes(q));
-  $("rows").innerHTML = list.map(r => `<tr class="md:border-b md:border-slate-800">
-    <td data-l="Customer"><div><b>${esc(r.customerName)}</b><br><a class="text-slate-300" href="tel:${esc(r.mobile)}">${esc(r.mobile)}</a><br><span class="text-slate-500">${esc(r.email)}</span></div></td>
-    <td data-l="Laptop"><div class="md:max-w-xs break-words"><b>${esc(r.laptopModel) || "Model not given"}</b><br><span class="text-slate-400">${esc(r.issue)}</span></div></td>
+  $("rows").innerHTML = list.map(r => {
+    const initials = String(r.customerName || "").trim().split(/\s+/).filter(Boolean).slice(0,2).map(name => name[0]).join("").toUpperCase() || "?";
+    const model = String(r.laptopModel ?? "").trim() || "Not specified";
+    return `<tr class="md:border-b md:border-slate-800">
+    <td data-l="Customer"><div class="flex items-start gap-3"><span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-700 text-sm font-bold">${esc(initials)}</span><div class="min-w-0"><b>${esc(r.customerName)}</b><br><a class="text-slate-300" href="tel:${esc(r.mobile)}">${esc(r.mobile)}</a><br><span class="text-slate-500">${esc(r.email)}</span></div></div></td>
+    <td data-l="Model"><span class="md:max-w-xs break-words">${esc(model)}</span></td>
+    <td data-l="Issue"><div class="md:max-w-xs break-words text-slate-400">${esc(r.issue)}</div></td>
     <td data-l="Condition"><span class="${r.condition==="Working"?"text-green-400":"text-red-400"}">${esc(r.condition)}</span></td>
     <td data-l="Status"><span class="rounded-full bg-yellow-400/15 text-yellow-300 px-2 py-1 whitespace-nowrap">${esc(r.status)}</span></td>
-    <td data-l="Cost"><div class="whitespace-nowrap">${npr(r.repairCost)}<br><span class="${r.paymentStatus==="Paid"?"text-green-400":"text-yellow-300"}">${esc(r.paymentStatus)}</span></div></td>
+    <td data-l="Cost"><div class="whitespace-nowrap">${npr(r.repairCost)}<br><span class="inline-flex rounded-full px-2 py-1 text-xs ${r.paymentStatus==="Paid"?"bg-green-400/15 text-green-300":"bg-yellow-400/15 text-yellow-300"}">${esc(r.paymentStatus)}</span></div></td>
     <td data-l="Received">${day(r.createdAt)}</td>
     <td data-l="Actions"><div class="flex gap-2"><button class="ghost" data-edit="${r.id}">Edit</button><button class="ghost text-red-400" data-del="${r.id}">Delete</button></div></td>
-  </tr>`).join("");
+  </tr>`;
+  }).join("");
   $("empty").textContent = list.length ? "" : "No repairs here. Change the tab or search, or add a new repair.";
   $("empty").classList.toggle("hidden", !!list.length);
 }
