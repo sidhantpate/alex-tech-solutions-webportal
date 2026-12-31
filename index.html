@@ -123,9 +123,6 @@
       <button id="closeProfileBtn" type="button" class="ghost">Close</button>
     </div>
     <div id="profileDetails" class="space-y-2 text-sm"></div>
-    <h3 class="font-semibold">Configured staff roster</h3>
-    <ul id="staffRoster" class="space-y-2 text-sm"></ul>
-    <p class="text-xs text-slate-400">Firebase Auth does not expose other users' live cross-device sessions in this browser. Roster status only reflects whether an account is logged in in this session.</p>
   </div>
 </dialog>
 
@@ -151,7 +148,6 @@ const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestor
 const repairs = collection(db, "repairs");
 const $ = id => document.getElementById(id);
 const DONE = ["Ready","Delivered"];
-const STAFF_UIDS = ["cclmkbtnDjWjEdXJhSmEvaCESom1", "3VrQrbBRr0TK1ChxpPtbDAcHQxE2"];
 const TABS = {
   "All": () => true,
   "New Requests": r => r.status === "Received",
@@ -178,14 +174,7 @@ const toast = m => { $("toast").textContent = m; $("toast").classList.remove("hi
 function renderProfile(user) {
   $("profileBtn").textContent = user.email ? `Profile: ${user.email}` : "Profile";
   $("profileBtn").setAttribute("aria-label", user.email ? `Profile for ${user.email}` : "Profile");
-  $("profileDetails").innerHTML = `<p><span class="text-slate-400">Signed-in Gmail:</span> ${esc(user.email || "Unavailable")}</p>
-    <p><span class="text-slate-400">UID:</span> <code class="break-all">${esc(user.uid)}</code></p>
-    <p><span class="text-slate-400">Auth status:</span> Logged in</p>`;
-  $("staffRoster").innerHTML = STAFF_UIDS.map(uid => {
-    const loggedIn = user.uid === uid;
-    return `<li class="rounded-lg border border-slate-700 p-3"><code class="break-all">${esc(uid)}</code><br>
-      <span class="${loggedIn ? "text-green-400" : "text-slate-400"}">${loggedIn ? "Logged in (this session)" : "Not logged in (this session)"}</span></li>`;
-  }).join("");
+  $("profileDetails").innerHTML = `<p><span class="text-slate-400">Signed-in Gmail:</span> ${esc(user.email || "Unavailable")}</p>`;
 }
 
 function render() {
