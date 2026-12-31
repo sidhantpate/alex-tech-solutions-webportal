@@ -147,7 +147,7 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const repairs = collection(db, "repairs");
-const sequenceRef = doc(repairs, "__ticket-sequence__");
+const sequenceRef = doc(db, "counters", "ticket-sequence");
 const $ = id => document.getElementById(id);
 const STATUS_OPTIONS = ["Pending","Repairing","Ready/Completed"];
 const isDone = status => ["Ready/Completed","Ready","Delivered"].includes(status);
@@ -371,7 +371,7 @@ onAuthStateChanged(auth, user => {
   }
   renderProfile(user);
   stop = onSnapshot(query(repairs, orderBy("createdAt","desc")),
-    snap => { jobs = snap.docs.filter(d => d.id !== "__ticket-sequence__").map(d => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })); render(); },
+    snap => { jobs = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })); render(); },
     err => {
       $("rows").innerHTML = "";
       $("empty").textContent = "Cannot load repairs. Check that this account's UID is in the Firestore rules. (" + err.code + ")";
