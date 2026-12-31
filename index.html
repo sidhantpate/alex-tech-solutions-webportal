@@ -187,15 +187,12 @@ function buildWhatsAppMessage(r) {
   return [
     "Alex Tech Solutions - Repair Update",
     `Ticket ID: ${ticketId}`,
+    `Mobile: ${r.mobile || "-"}`,
     `Customer: ${r.customerName || "-"}`,
-    `Laptop: ${r.laptopModel || "Not specified"}`,
-    `Issue: ${r.issue || "-"}`,
-    `Condition: ${r.condition || "Not Working"}`,
     `Status: ${normalizedStatus(r.status)}`,
     `Cost: ${formatNPR(r.repairCost)} (${r.paymentStatus || "Unpaid"})`,
     `Received: ${received}`,
-    "Track your repair: https://alextechsolution.com.np/#track",
-    `Lookup using Mobile: ${r.mobile || ""} & Ticket ID: ${ticketId}`
+    "Track your repair: https://alextechsolution.com.np/#track"
   ].join("\n");
 }
 function setTheme(theme) {
