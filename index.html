@@ -22,6 +22,37 @@
     td::before{content:attr(data-l);@apply text-slate-400 text-left;}
   }
 </style>
+<style>
+  body[data-theme="light"] { background: #f8fafc; color: #0f172a; }
+  body[data-theme="light"] header,
+  body[data-theme="light"] .card,
+  body[data-theme="light"] dialog { background: #fff; color: #0f172a; border-color: #cbd5e1; }
+  body[data-theme="light"] .in { background: #fff; color: #0f172a; border-color: #cbd5e1; }
+  body[data-theme="light"] .ghost { color: #334155; border-color: #cbd5e1; }
+  body[data-theme="light"] .text-white { color: #0f172a; }
+  body[data-theme="light"] .text-slate-300 { color: #334155; }
+  body[data-theme="light"] .text-slate-400 { color: #64748b; }
+  body[data-theme="light"] .text-slate-500 { color: #475569; }
+  body[data-theme="light"] .border-slate-700,
+  body[data-theme="light"] .border-slate-800 { border-color: #cbd5e1; }
+  @media print {
+    body { background: #fff !important; color: #000 !important; }
+    header, #login, #tabs, #empty, #modal, #profileModal, #toast, #rows button { display: none !important; }
+    main { max-width: none !important; padding: 0 !important; }
+    #printTitle { display: block !important; margin: 0 0 1rem; font-size: 1.5rem; font-weight: 700; }
+    #stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+    .card { background: #fff !important; color: #000 !important; border: 1px solid #bbb !important; break-inside: avoid; }
+    main > .card { overflow: visible !important; }
+    table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+    thead { display: table-header-group !important; color: #000 !important; }
+    tr { display: table-row !important; border-color: #bbb !important; }
+    th, td { display: table-cell !important; padding: .35rem !important; border-bottom: 1px solid #ddd; color: #000 !important; text-align: left !important; }
+    td::before { content: none !important; }
+    th:last-child, td[data-l="Actions"] { display: none !important; }
+    a { color: #000 !important; text-decoration: none; }
+  }
+  #printTitle { display: none; }
+</style>
 </head>
 <body>
 
@@ -43,11 +74,15 @@
       <div class="mr-auto"><p class="font-bold">Alex Tech Solutions</p><p class="text-xs text-slate-400">Koteshwor, Kathmandu</p></div>
       <input id="search" type="search" placeholder="Search name, phone, model, issue" class="in order-last md:order-none md:!w-80">
       <button id="addBtn" class="red">+ Add New Repair</button>
+      <button id="printBtn" class="ghost">Print</button>
+      <button id="themeBtn" class="ghost" type="button" aria-pressed="false">Theme: Dark</button>
+      <button id="profileBtn" class="ghost" type="button">Profile</button>
       <button id="logout" class="ghost">Log out</button>
     </div>
   </header>
 
   <main class="max-w-7xl mx-auto p-3 space-y-4">
+    <h1 id="printTitle">Alex Tech Solutions — Repair Portal</h1>
     <div id="stats" class="grid grid-cols-2 lg:grid-cols-6 gap-3"></div>
     <div id="tabs" class="flex gap-2 overflow-x-auto"></div>
     <div class="card !p-0 overflow-x-auto">
@@ -81,6 +116,19 @@
   </form>
 </dialog>
 
+<dialog id="profileModal" class="w-[min(28rem,94vw)] rounded-xl bg-[#0f172a] text-white border border-slate-700 p-5 backdrop:bg-black/70">
+  <div class="space-y-4">
+    <div class="flex items-center justify-between gap-3">
+      <h2 class="text-lg font-bold">Staff profile</h2>
+      <button id="closeProfileBtn" type="button" class="ghost">Close</button>
+    </div>
+    <div id="profileDetails" class="space-y-2 text-sm"></div>
+    <h3 class="font-semibold">Configured staff roster</h3>
+    <ul id="staffRoster" class="space-y-2 text-sm"></ul>
+    <p class="text-xs text-slate-400">Firebase Auth does not expose other users' live cross-device sessions in this browser. Roster status only reflects whether an account is logged in in this session.</p>
+  </div>
+</dialog>
+
 <div id="toast" role="status" class="fixed bottom-4 inset-x-4 mx-auto max-w-sm hidden card !border-yellow-400 text-center z-50"></div>
 
 <script type="module">
@@ -103,6 +151,7 @@ const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestor
 const repairs = collection(db, "repairs");
 const $ = id => document.getElementById(id);
 const DONE = ["Ready","Delivered"];
+const STAFF_UIDS = ["cclmkbtnDjWjEdXJhSmEvaCESom1", "3VrQrbBRr0TK1ChxpPtbDAcHQxE2"];
 const TABS = {
   "All": () => true,
   "New Requests": r => r.status === "Received",
@@ -115,9 +164,29 @@ let jobs = [], tab = "All", editId = null, stop = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const npr = n => "NPR " + Number(n || 0).toLocaleString("en-IN");
+function setTheme(theme) {
+  document.body.dataset.theme = theme;
+  $("themeBtn").textContent = `Theme: ${theme === "light" ? "Light" : "Dark"}`;
+  $("themeBtn").setAttribute("aria-pressed", String(theme === "light"));
+  localStorage.setItem("alex-portal-theme", theme);
+}
+setTheme(localStorage.getItem("alex-portal-theme") === "light" ? "light" : "dark");
 // Date as YYYY-MM-DD in Nepal time
 const day = d => d ? new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kathmandu"}).format(d.toDate ? d.toDate() : d) : "";
 const toast = m => { $("toast").textContent = m; $("toast").classList.remove("hidden"); setTimeout(() => $("toast").classList.add("hidden"), 3500); };
+
+function renderProfile(user) {
+  $("profileBtn").textContent = user.email ? `Profile: ${user.email}` : "Profile";
+  $("profileBtn").setAttribute("aria-label", user.email ? `Profile for ${user.email}` : "Profile");
+  $("profileDetails").innerHTML = `<p><span class="text-slate-400">Signed-in Gmail:</span> ${esc(user.email || "Unavailable")}</p>
+    <p><span class="text-slate-400">UID:</span> <code class="break-all">${esc(user.uid)}</code></p>
+    <p><span class="text-slate-400">Auth status:</span> Logged in</p>`;
+  $("staffRoster").innerHTML = STAFF_UIDS.map(uid => {
+    const loggedIn = user.uid === uid;
+    return `<li class="rounded-lg border border-slate-700 p-3"><code class="break-all">${esc(uid)}</code><br>
+      <span class="${loggedIn ? "text-green-400" : "text-slate-400"}">${loggedIn ? "Logged in (this session)" : "Not logged in (this session)"}</span></li>`;
+  }).join("");
+}
 
 function render() {
   const today = day(new Date()), month = today.slice(0,7);
@@ -185,6 +254,10 @@ document.addEventListener("click", async e => {
 });
 $("search").oninput = render;
 $("addBtn").onclick = () => openModal();
+$("printBtn").onclick = () => window.print();
+$("themeBtn").onclick = () => setTheme(document.body.dataset.theme === "light" ? "dark" : "light");
+$("profileBtn").onclick = () => $("profileModal").showModal();
+$("closeProfileBtn").onclick = () => $("profileModal").close();
 $("logout").onclick = () => signOut(auth);
 $("loginForm").onsubmit = async e => {
   e.preventDefault(); $("loginErr").textContent = "";
@@ -196,7 +269,12 @@ onAuthStateChanged(auth, user => {
   $("login").classList.toggle("hidden", !!user);
   $("app").classList.toggle("hidden", !user);
   stop?.(); stop = null; jobs = []; $("rows").innerHTML = "";
-  if (!user) return $("modal").close();
+  if (!user) {
+    $("modal").close();
+    $("profileModal").close();
+    return;
+  }
+  renderProfile(user);
   stop = onSnapshot(query(repairs, orderBy("createdAt","desc")),
     snap => { jobs = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })); render(); },
     err => { $("empty").textContent = "Cannot load repairs. Check that this account's UID is in the Firestore rules. (" + err.code + ")"; });
