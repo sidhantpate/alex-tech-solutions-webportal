@@ -73,7 +73,8 @@
       <img src="https://alextechsolution.com.np/laptoplogo2.jpg" alt="" class="h-11 w-11 rounded-lg">
       <div class="mr-auto"><p class="font-bold">Alex Tech Solutions</p><p class="text-xs text-slate-400">Koteshwor, Kathmandu</p></div>
       <input id="search" type="search" placeholder="Search name, phone, model, issue" class="in order-last md:order-none md:!w-80">
-      <button id="addBtn" class="red">+ Add New Repair</button>
+      <button id="addBtn" class="red">+ New Ticket</button>
+      <button id="exportBtn" class="ghost">Export CSV</button>
       <button id="printBtn" class="ghost">Print</button>
       <button id="themeBtn" class="ghost" type="button" aria-pressed="false">Theme: Dark</button>
       <button id="profileBtn" class="ghost" type="button">Profile</button>
@@ -92,7 +93,7 @@
         </tr></thead>
         <tbody id="rows"></tbody>
       </table>
-      <p id="empty" class="p-8 text-center text-slate-400">Loading repairs…</p>
+      <div id="empty" class="p-8 text-center text-slate-400 hidden"></div>
     </div>
   </main>
 </div>
@@ -100,14 +101,14 @@
 <dialog id="modal" class="w-[min(36rem,94vw)] rounded-xl bg-[#0f172a] text-white border border-slate-700 p-5 backdrop:bg-black/70">
   <form id="jobForm" class="grid sm:grid-cols-2 gap-3">
     <h2 id="modalTitle" class="sm:col-span-2 text-lg font-bold"></h2>
-    <label>Customer name<input name="customerName" required maxlength="80" class="in"></label>
+    <label>Customer name<input id="customerName" name="customerName" required maxlength="80" class="in"></label>
     <label>Phone number<input name="mobile" type="tel" required minlength="7" maxlength="20" class="in"></label>
     <label>Email (optional)<input name="email" type="email" maxlength="120" class="in"></label>
-    <label>Laptop Model<input name="laptopModel" maxlength="100" class="in"></label>
+    <label>Device / model<input name="laptopModel" required maxlength="100" class="in"></label>
     <label class="sm:col-span-2">Fault / issue<textarea name="issue" required maxlength="1000" rows="3" class="in"></textarea></label>
     <label>Condition<select name="condition" class="in"><option>Not Working</option><option>Working</option></select></label>
-    <label>Status<select name="status" class="in"><option>Received</option><option>Diagnosing</option><option>Waiting Parts</option><option>Repairing</option><option>Ready</option><option>Delivered</option></select></label>
-    <label>Repair cost (NPR)<input name="repairCost" type="number" min="0" step="1" value="0" required class="in"></label>
+    <label>Status<select name="status" class="in"><option>Pending</option><option>Repairing</option><option>Ready/Completed</option></select></label>
+    <label>Estimated cost (NPR)<input name="repairCost" type="number" min="0" step="0.01" value="0" required class="in"></label>
     <label>Payment<select name="paymentStatus" class="in"><option>Unpaid</option><option>Paid</option></select></label>
     <div class="sm:col-span-2 flex justify-end gap-2">
       <button type="button" class="ghost" onclick="modal.close()">Cancel</button>
@@ -131,7 +132,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, doc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ▼▼ Paste your Firebase web config here ▼▼
 const firebaseConfig = {
@@ -146,20 +147,31 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const repairs = collection(db, "repairs");
+const sequenceRef = doc(repairs, "__ticket-sequence__");
 const $ = id => document.getElementById(id);
-const DONE = ["Ready","Delivered"];
+const STATUS_OPTIONS = ["Pending","Repairing","Ready/Completed"];
+const isDone = status => ["Ready/Completed","Ready","Delivered"].includes(status);
+const isRepairing = status => ["Repairing","Diagnosing","Waiting Parts"].includes(status);
+const normalizedStatus = status => isDone(status) ? "Ready/Completed" : isRepairing(status) ? "Repairing" : "Pending";
 const TABS = {
   "All": () => true,
-  "New Requests": r => r.status === "Received",
+  "Pending": r => normalizedStatus(r.status) === "Pending",
   "Working": r => r.condition === "Working",
   "Not Working": r => r.condition === "Not Working",
-  "Repairing": r => ["Diagnosing","Waiting Parts","Repairing"].includes(r.status),
-  "Ready/Completed": r => DONE.includes(r.status)
+  "Repairing": r => normalizedStatus(r.status) === "Repairing",
+  "Ready/Completed": r => normalizedStatus(r.status) === "Ready/Completed"
 };
 let jobs = [], tab = "All", editId = null, stop = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const npr = n => "NPR " + Number(n || 0).toLocaleString("en-IN");
+const formatNPR = amount => {
+  const value = Number(amount);
+  return `NPR ${Number.isFinite(value) ? value.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}) : "0.00"}`;
+};
+const maxTicketNumber = rows => rows.reduce((max, r) => {
+  const match = /^TKT-(\d+)$/i.exec(String(r.ticketId || ""));
+  return match ? Math.max(max, Number(match[1])) : max;
+}, 0);
 function setTheme(theme) {
   document.body.dataset.theme = theme;
   $("themeBtn").textContent = `Theme: ${theme === "light" ? "Light" : "Dark"}`;
@@ -179,66 +191,120 @@ function renderProfile(user) {
 
 function render() {
   const today = day(new Date()), month = today.slice(0,7);
-  const income = test => npr(jobs.filter(r => r.paymentStatus === "Paid" && test(day(r.paidAt))).reduce((s,r) => s + Number(r.repairCost || 0), 0));
+  const income = test => formatNPR(jobs.filter(r => r.paymentStatus === "Paid" && test(day(r.paidAt))).reduce((s,r) => s + Number(r.repairCost || 0), 0));
+  // To include all tickets instead, remove the isDone(r.status) filter.
+  const totalRevenue = formatNPR(jobs.filter(r => isDone(r.status)).reduce((sum,r) => sum + Number(r.repairCost || 0), 0));
   const stats = [
-    ["Today's Repaired", jobs.filter(r => DONE.includes(r.status) && day(r.completedAt) === today).length],
+    ["Today's Repaired", jobs.filter(r => isDone(r.status) && day(r.completedAt) === today).length],
     ["Today's Income", income(d => d === today)],
     ["Monthly Income", income(d => d.startsWith(month))],
     ["Working", jobs.filter(TABS["Working"]).length],
     ["Not Working", jobs.filter(TABS["Not Working"]).length],
-    ["In Repair / Processing", jobs.filter(r => !DONE.includes(r.status)).length]
+    ["In Repair", jobs.filter(r => !isDone(r.status)).length],
+    ["Total Revenue", totalRevenue]
   ];
-  $("stats").innerHTML = stats.map(([k,v]) => `<div class="card"><p class="text-xs text-slate-400">${k}</p><p class="text-2xl font-bold mt-1">${v}</p></div>`).join("");
-  $("tabs").innerHTML = Object.keys(TABS).map(t => `<button data-tab="${t}" class="${t===tab?"red":"ghost"} whitespace-nowrap text-sm">${t} (${jobs.filter(TABS[t]).length})</button>`).join("");
+  $("stats").innerHTML = stats.map(([k,v]) => `<div class="card"><p class="text-xs text-slate-400">${esc(k)}</p><p class="text-2xl font-bold mt-1">${esc(v)}</p></div>`).join("");
+  $("tabs").innerHTML = Object.keys(TABS).map(t => `<button data-tab="${esc(t)}" class="${t===tab?"red":"ghost"} whitespace-nowrap text-sm">${esc(t)} (${jobs.filter(TABS[t]).length})</button>`).join("");
 
   const q = $("search").value.trim().toLowerCase();
   const list = jobs.filter(r => TABS[tab](r) && [r.customerName,r.mobile,r.email,r.laptopModel,r.issue].join(" ").toLowerCase().includes(q));
   $("rows").innerHTML = list.map(r => {
     const initials = String(r.customerName || "").trim().split(/\s+/).filter(Boolean).slice(0,2).map(name => name[0]).join("").toUpperCase() || "?";
     const model = String(r.laptopModel ?? "").trim() || "Not specified";
+    const status = normalizedStatus(r.status);
+    const options = STATUS_OPTIONS.map(option => `<option value="${esc(option)}"${status === option ? " selected" : ""}>${esc(option)}</option>`).join("");
+    const phone = String(r.mobile || "").replace(/\D/g, "");
     return `<tr class="md:border-b md:border-slate-800">
-    <td data-l="Customer"><div class="flex items-start gap-3"><span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-700 text-sm font-bold">${esc(initials)}</span><div class="min-w-0"><b>${esc(r.customerName)}</b><br><a class="text-slate-300" href="tel:${esc(r.mobile)}">${esc(r.mobile)}</a><br><span class="text-slate-500">${esc(r.email)}</span></div></div></td>
+    <td data-l="Customer"><div class="flex items-start gap-3"><span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-700 text-sm font-bold">${esc(initials)}</span><div class="min-w-0"><b>${esc(r.customerName)}</b><br><span class="text-xs text-slate-500">${esc(r.ticketId || "Ticket ID unavailable")}</span><br><a class="text-slate-300" href="tel:${esc(phone)}">${esc(r.mobile)}</a><br><span class="text-slate-500">${esc(r.email)}</span></div></div></td>
     <td data-l="Model"><span class="md:max-w-xs break-words">${esc(model)}</span></td>
     <td data-l="Issue"><div class="md:max-w-xs break-words text-slate-400">${esc(r.issue)}</div></td>
     <td data-l="Condition"><span class="${r.condition==="Working"?"text-green-400":"text-red-400"}">${esc(r.condition)}</span></td>
-    <td data-l="Status"><span class="rounded-full bg-yellow-400/15 text-yellow-300 px-2 py-1 whitespace-nowrap">${esc(r.status)}</span></td>
-    <td data-l="Cost"><div class="whitespace-nowrap">${npr(r.repairCost)}<br><span class="inline-flex rounded-full px-2 py-1 text-xs ${r.paymentStatus==="Paid"?"bg-green-400/15 text-green-300":"bg-yellow-400/15 text-yellow-300"}">${esc(r.paymentStatus)}</span></div></td>
-    <td data-l="Received">${day(r.createdAt)}</td>
-    <td data-l="Actions"><div class="flex gap-2"><button class="ghost" data-edit="${r.id}">Edit</button><button class="ghost text-red-400" data-del="${r.id}">Delete</button></div></td>
+    <td data-l="Status"><select class="in min-w-36 !py-1" data-status="${esc(r.id)}" aria-label="Status for ${esc(r.customerName)}">${options}</select></td>
+    <td data-l="Cost"><div class="whitespace-nowrap">${formatNPR(r.repairCost)}<br><span class="inline-flex rounded-full px-2 py-1 text-xs ${r.paymentStatus==="Paid"?"bg-green-400/15 text-green-300":"bg-yellow-400/15 text-yellow-300"}">${esc(r.paymentStatus)}</span></div></td>
+    <td data-l="Received">${esc(r.ticketDate || day(r.createdAt))}</td>
+    <td data-l="Actions"><div class="flex gap-2"><button class="ghost" data-edit="${esc(r.id)}">Edit</button><button class="ghost text-red-400" data-del="${esc(r.id)}">Delete</button></div></td>
   </tr>`;
   }).join("");
-  $("empty").textContent = list.length ? "" : "No repairs here. Change the tab or search, or add a new repair.";
-  $("empty").classList.toggle("hidden", !!list.length);
+  const empty = $("empty");
+  if (jobs.length === 0) {
+    empty.innerHTML = `No tickets yet — create your first ticket above.<br><button class="red mt-3" data-new-ticket>+ New Ticket</button>`;
+  } else {
+    empty.textContent = list.length ? "" : "No repairs here. Change the tab or search, or add a new repair.";
+  }
+  empty.classList.toggle("hidden", !!list.length);
 }
 
 function openModal(r) {
   const f = $("jobForm");
   f.reset(); editId = r?.id || null;
-  if (r) for (const el of f.elements) if (el.name) el.value = r[el.name] ?? "";
-  $("modalTitle").textContent = r ? "Edit repair" : "Add new repair";
+  if (r) for (const el of f.elements) if (el.name) el.value = el.name === "status" ? normalizedStatus(r.status) : r[el.name] ?? "";
+  $("modalTitle").textContent = r ? "Edit ticket" : "Create new ticket";
   $("modal").showModal();
+  if (!r) requestAnimationFrame(() => {
+    $("customerName").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("customerName").focus();
+  });
 }
 
 $("jobForm").onsubmit = async e => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target));
-  data.repairCost = Number(data.repairCost);
+  data.customerName = String(data.customerName || "").trim();
+  data.laptopModel = String(data.laptopModel || "").trim();
+  data.issue = String(data.issue || "").trim();
+  data.email = String(data.email || "").trim();
+  data.mobile = String(data.mobile || "").replace(/\D/g, "");
+  const costInput = String(data.repairCost ?? "").trim();
+  data.repairCost = Number(costInput);
+  if (!data.customerName || !data.laptopModel || !data.issue) {
+    toast("Customer, device/model, and issue are required.");
+    return;
+  }
+  if (data.mobile.length < 7 || data.mobile.length > 15) {
+    toast("Phone number must contain 7–15 digits.");
+    return;
+  }
+  if (!costInput || !Number.isFinite(data.repairCost) || data.repairCost < 0) {
+    toast("Estimated cost must be a valid, non-negative amount.");
+    return;
+  }
+  if (!STATUS_OPTIONS.includes(data.status)) {
+    toast("Choose a valid ticket status.");
+    return;
+  }
   const old = jobs.find(r => r.id === editId);
   // Keep the first completion/payment date; clear it if the job is reverted
-  data.completedAt = DONE.includes(data.status) ? (old?.completedAt || serverTimestamp()) : null;
+  data.completedAt = isDone(data.status) ? (old?.completedAt || serverTimestamp()) : null;
   data.paidAt = data.paymentStatus === "Paid" ? (old?.paidAt || serverTimestamp()) : null;
   $("saveBtn").disabled = true;
   try {
     if (editId) await updateDoc(doc(db,"repairs",editId), data);
-    else await addDoc(repairs, { ...data, createdAt: serverTimestamp() });
-    $("modal").close(); toast("Repair saved");
+    else {
+      const ticketRef = doc(repairs);
+      await runTransaction(db, async transaction => {
+        const counter = await transaction.get(sequenceRef);
+        const next = Math.max(Number(counter.data()?.value || 0), maxTicketNumber(jobs)) + 1;
+        transaction.set(sequenceRef, { value: next });
+        transaction.set(ticketRef, {
+          ...data,
+          ticketId: `TKT-${String(next).padStart(3,"0")}`,
+          ticketDate: new Date().toISOString().slice(0,10),
+          createdAt: serverTimestamp()
+        });
+      });
+    }
+    $("modal").close(); toast("Ticket saved");
   } catch (err) { alert("Could not save: " + err.message); }
   $("saveBtn").disabled = false;
 };
 
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
-  const { tab: t, edit, del } = b.dataset;
+  const { tab: t, edit, del, newTicket } = b.dataset;
+  if (newTicket !== undefined) {
+    $("addBtn").scrollIntoView({ behavior: "smooth", block: "center" });
+    openModal();
+  }
   if (t) { tab = t; render(); }
   if (edit) openModal(jobs.find(r => r.id === edit));
   if (del && confirm(`Delete the repair for ${jobs.find(r => r.id === del)?.customerName}? This cannot be undone.`)) {
@@ -246,8 +312,43 @@ document.addEventListener("click", async e => {
     catch (err) { alert("Could not delete: " + err.message); }
   }
 });
+document.addEventListener("change", async e => {
+  const select = e.target.closest("select[data-status]");
+  if (!select) return;
+  const id = select.dataset.status, job = jobs.find(r => r.id === id);
+  if (!job || !STATUS_OPTIONS.includes(select.value)) return;
+  try {
+    await updateDoc(doc(db,"repairs",id), {
+      status: select.value,
+      completedAt: isDone(select.value) ? (job.completedAt || serverTimestamp()) : null
+    });
+  } catch (err) {
+    alert("Could not update status: " + err.message);
+    render();
+  }
+});
 $("search").oninput = render;
 $("addBtn").onclick = () => openModal();
+$("exportBtn").onclick = () => {
+  const csvCell = value => {
+    let text = String(value ?? "");
+    if (/^[\t\r\n ]*[=+\-@]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g,'""')}"`;
+  };
+  const headers = ["Ticket ID","Date","Customer","Phone","Email","Device / model","Issue","Condition","Status","Cost (NPR)","Payment"];
+  const lines = [
+    headers,
+    ...jobs.map(r => [
+      r.ticketId, r.ticketDate || day(r.createdAt), r.customerName, r.mobile, r.email,
+      r.laptopModel, r.issue, r.condition, normalizedStatus(r.status), r.repairCost, r.paymentStatus
+    ])
+  ].map(row => row.map(csvCell).join(","));
+  const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob), link = document.createElement("a");
+  link.href = url; link.download = `repair-tickets-${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+};
 $("printBtn").onclick = () => window.print();
 $("themeBtn").onclick = () => setTheme(document.body.dataset.theme === "light" ? "dark" : "light");
 $("profileBtn").onclick = () => $("profileModal").showModal();
@@ -270,8 +371,12 @@ onAuthStateChanged(auth, user => {
   }
   renderProfile(user);
   stop = onSnapshot(query(repairs, orderBy("createdAt","desc")),
-    snap => { jobs = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })); render(); },
-    err => { $("empty").textContent = "Cannot load repairs. Check that this account's UID is in the Firestore rules. (" + err.code + ")"; });
+    snap => { jobs = snap.docs.filter(d => d.id !== "__ticket-sequence__").map(d => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })); render(); },
+    err => {
+      $("rows").innerHTML = "";
+      $("empty").textContent = "Cannot load repairs. Check that this account's UID is in the Firestore rules. (" + err.code + ")";
+      $("empty").classList.remove("hidden");
+    });
 });
 setInterval(() => auth.currentUser && render(), 60000); // roll over at midnight
 </script>
